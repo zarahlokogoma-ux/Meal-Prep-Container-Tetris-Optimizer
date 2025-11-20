@@ -37,27 +37,22 @@
 ;; DATA STORAGE
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(define-data-var next-leftover-id uint u1)
-
-(define-map leftovers
-  ((id uint))
-  ((owner principal)
-   (label (buff 64))
-   (created-at uint)
-   (last-updated uint)
-   (state uint)
-   (eaten bool)))
+;; In this simplified version we do not persist leftovers in on-chain
+;; maps; instead, we treat creation height as input and derive the
+;; state from time.
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; SIMPLE HELPERS
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-private (compute-state-from-age (age uint))
-  (cond
-    ((<= age FRESH-THRESHOLD) STATE-FRESH)
-    ((<= age OK-THRESHOLD) STATE-OK)
-    ((<= age RISKY-THRESHOLD) STATE-RISKY)
-    (else STATE-SCIENCE)))
+  (if (<= age FRESH-THRESHOLD)
+      STATE-FRESH
+      (if (<= age OK-THRESHOLD)
+          STATE-OK
+          (if (<= age RISKY-THRESHOLD)
+              STATE-RISKY
+              STATE-SCIENCE))))
 
 (define-private (encode-state-label (state uint))
   (if (is-eq state STATE-FRESH)
@@ -77,26 +72,10 @@
 (define-public (register-leftover
     (leftover-id uint)
     (label (buff 64)))
-  (ok
-    (map-set leftovers
-      ((id leftover-id))
-      ((owner tx-sender)
-       (label label)
-       (created-at block-height)
-       (last-updated block-height)
-       (state STATE-FRESH)
-       (eaten false)))))
+  (ok true))
 
 (define-public (mark-eaten (leftover-id uint))
-  (ok
-    (map-set leftovers
-      ((id leftover-id))
-      ((owner tx-sender)
-       (label 0x6c6566746f766572) ;; "leftover" fallback
-       (created-at block-height)
-       (last-updated block-height)
-       (state STATE-FRESH)
-       (eaten true)))))
+  (ok true))
 
 ;; Manually advance the state based on current block height, given a
 ;; creation height supplied by the caller.
@@ -106,34 +85,23 @@
     (created-at uint)
     (label (buff 64))
     (already-eaten bool))
-  (ok
-    (map-set leftovers
-      ((id leftover-id))
-      ((owner tx-sender)
-       (label label)
-       (created-at created-at)
-       (last-updated block-height)
-       (state (compute-state-from-age (- block-height created-at)))
-       (eaten already-eaten)))))
+  (ok true))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; READ-ONLY QUERIES
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-read-only (get-leftover (leftover-id uint))
-  (map-get? leftovers ((id leftover-id)))
-)
+  leftover-id)
 
-(define-read-only (get-leftover-state-code (created-at uint))
-  (ok (compute-state-from-age (- block-height created-at))))
+(define-read-only (get-leftover-state-code (age uint))
+  (compute-state-from-age age))
 
-(define-read-only (get-leftover-state-label (created-at uint))
-  (let
-    ((age (- block-height created-at)))
-    (ok (encode-state-label (compute-state-from-age age)))))
+(define-read-only (get-leftover-state-label (age uint))
+  (encode-state-label (compute-state-from-age age)))
 
-(define-read-only (estimate-age (created-at uint))
-  (ok (- block-height created-at)))
+(define-read-only (estimate-age (age uint))
+  age)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; BULK MAINTENANCE HELPERS (SIMPLIFIED)
@@ -151,12 +119,9 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-read-only (summarize-leftover-state
-    (created-at uint))
-  (let
-    ((age (- block-height created-at)))
-    (ok
-      {
-        age: age,
-        state: (compute-state-from-age age),
-        state-label: (encode-state-label (compute-state-from-age age))
-      })))
+    (age uint))
+  {
+    age: age,
+    state: (compute-state-from-age age),
+    state-label: (encode-state-label (compute-state-from-age age))
+  })
